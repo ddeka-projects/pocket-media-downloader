@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+logs/
+
+# Machine-local input files (cookies, exports). Only the guide is tracked.
+/inputs/*
+!/inputs/README.md
+cookies*.txt
+*.sqlite3
+*.sqlite3-journal

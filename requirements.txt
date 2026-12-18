@@ -1,0 +1,4 @@
+# yt-dlp has to stay current because YouTube changes often. ">=" lets the in-app
+# "Update yt-dlp" option move ahead without this file pulling it back.
+# The [default] extra brings yt-dlp-ejs, which YouTube downloads need.
+yt-dlp[default]>=2026.12.12
