@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .DS_Store
 logs/
+downloads/
 
 # Machine-local input files (cookies, exports). Only the guide is tracked.
 /inputs/*
