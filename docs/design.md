@@ -14,7 +14,7 @@ The work moves one source and one feature at a time. **Currently supported:** do
    - **Pending, failed or unavailable:** retried.
    - **Not in the database:** added as `pending`.
 3. The entry joins the download queue. Downloads run one at a time, in the order they were pasted.
-4. yt-dlp looks up the video's details, which the window shows, then downloads it. Before any of this, the app checks that ffmpeg and the JavaScript runtime are installed. Without them, yt-dlp would quietly fall back to a low-quality file, so the app refuses to start the download and opens **Check setup** instead.
+4. yt-dlp looks up the video's details, which the window shows and saves into `detail` straight away (without a history event, since the status hasn't changed), then downloads it. An entry therefore keeps its title and channel even if the download is cancelled, cut short by closing the window, or crashes. Before any of this, the app checks that ffmpeg and the JavaScript runtime are installed. Without them, yt-dlp would quietly fall back to a low-quality file, so the app refuses to start the download and opens **Check setup** instead.
 5. The result is recorded in one transaction: the new status, merged `detail`, and one history event. A cancelled download, or one cut short by closing the window, keeps its status and gets an `interrupted` event.
 
 The app runs yt-dlp through its Python API inside the app's own process. Each app start loads the installed yt-dlp fresh, so an update takes effect on the next start. After **Update yt-dlp**, the app offers to restart itself.
@@ -25,6 +25,7 @@ The app runs yt-dlp through its Python API inside the app's own process. Each ap
 - **Cancel:** sets a flag that yt-dlp's progress callback checks. The callback raises an exception that stops the download between chunks; the partial file stays in `staging\` for next time.
 - **Layers:** `youtube.py` talks to yt-dlp and reports through a small `Reporter` interface. `service.py` decides what a pasted link means for the database (add, skip, retry) and records outcomes, without knowing about the window. `gui.py` is only the window.
 - **No console:** the launcher starts the window with `pythonw.exe`, so nothing can be printed. yt-dlp's output goes through a logger, and everything is written to `logs\pocket-media-downloader.log` in the repository: 1 MB per file, last three kept. Before that, the launcher imports the app once with the console Python, so a broken setup shows its error in the console instead of failing silently.
+- **Look:** a dark theme in `theme.py`, built on ttk's `clam` theme, because Tk draws that one itself and every colour can be set. The native Windows and macOS themes ignore most colours. On Windows 10 (20H1 and later) and 11, the title bar is switched to dark as well. Message boxes and the folder picker are native dialogs and keep the system look.
 - **First start:** the app asks for the downloads folder with a folder picker. If the saved folder is missing, for example because its drive isn't connected, the app asks before choosing another one. It never creates an empty library in its place.
 
 ### What gets saved
@@ -106,6 +107,7 @@ A deleted entry no longer matters and is skipped by everything, whether it was a
 
 - `title` is the human-readable name, used for display and search across all sources.
 - `media_files` lists the downloaded media and `sidecar_files` lists the metadata and thumbnail. Both hold paths relative to the downloads folder, using forward slashes. They are lists so that one post with several files, such as an Instagram carousel, stays one entry.
+- `title`, `channel` and the other lookup facts are stored as soon as a lookup succeeds; `media_files` and `sidecar_files` only once a download completes. A lookup that fails (for example, a removed video) stores nothing new, so such entries show their identifier instead of a title.
 - Everything else is source-specific. For YouTube that is `channel`, `channel_id`, `channel_handle`, `upload_date` (YYYY-MM-DD), `duration` (seconds) and `format` (format ID, resolution, fps, dynamic range, codecs, container). The `.info.json` file keeps the complete metadata, so the database stays small.
 
 ## Settings and dependencies

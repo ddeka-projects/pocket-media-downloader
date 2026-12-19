@@ -71,6 +71,13 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([event.event for event in events], ["added", COMPLETED])
         self.assertEqual(events[-1].detail, {"yt-dlp": "2026.12.12"})
 
+    def test_merge_detail_keeps_status_and_history(self):
+        entry = self.add(title="Old", channel="Someone")
+        updated = self.library.merge_detail(entry.id, {"title": "New", "duration": 19})
+        self.assertEqual(updated.detail, {"title": "New", "channel": "Someone", "duration": 19})
+        self.assertEqual(updated.last_status, entry.last_status)
+        self.assertEqual([event.event for event in self.library.events(entry.id)], ["added"])
+
     def test_record_rejects_unknown_status_without_logging(self):
         entry = self.add()
         with self.assertRaises(ValueError):

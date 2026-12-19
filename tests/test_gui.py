@@ -127,12 +127,25 @@ class WindowTests(unittest.TestCase):
         self.pump(lambda: FakeYoutubeDL.started.is_set() and window.job is not None)
         self.pump(lambda: "Downloading the video stream" in window.current_status.cget("text"))
         self.assertEqual(self.rows(window)[0][1], "downloading")
+        # The lookup's details are saved before the download finishes.
+        self.assertEqual(self.rows(window)[0][3], "Me at the zoo")
+        self.assertEqual(self.library.get(1).detail["channel"], "jawed")
         window.cancel()
         self.pump(self.idle(window))
         self.assertIn("Cancelled #1", window.notice.cget("text"))
         self.assertEqual(self.library.get(1).last_status, PENDING)
+        self.assertEqual(self.library.get(1).title, "Me at the zoo")
         events = [event.event for event in self.library.events(1)]
         self.assertEqual(events, ["added", "interrupted"])
+
+    def test_dark_theme(self):
+        window = self.window()
+        style = gui.ttk.Style(self.root)
+        self.assertEqual(style.theme_use(), "clam")
+        self.assertEqual(style.lookup("Treeview", "background"), gui.theme.SURFACE)
+        self.assertEqual(style.lookup("TButton", "background"), gui.theme.RAISED)
+        self.assertEqual(str(window.details.cget("background")), gui.theme.SURFACE)
+        self.assertEqual(str(self.root.cget("background")), gui.theme.BACKGROUND)
 
     def test_missing_tools_open_setup_instead_of_downloading(self):
         window = self.window(tool_checker=ffmpeg_missing)

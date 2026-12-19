@@ -86,6 +86,17 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.startable(entry.id).id, entry.id)
         self.assertEqual(self.service.download_label(self.library.get(entry.id)), "Download")
 
+    def test_lookup_details_are_kept_before_the_download_finishes(self):
+        entry, _ = self.service.submit_link(LINK)
+        self.service.looked_up(entry.id, {"title": "Me at the zoo", "channel": "jawed"})
+        self.service.interrupted(entry.id)
+        entry = self.library.get(entry.id)
+        self.assertEqual(entry.title, "Me at the zoo")
+        self.assertEqual(entry.last_status, PENDING)
+        self.assertEqual(
+            [event.event for event in self.library.events(entry.id)], ["added", "interrupted"]
+        )
+
     def test_interruptions_and_crashes_are_logged(self):
         entry, _ = self.service.submit_link(LINK)
         self.assertEqual(self.service.interrupted(entry.id).last_status, PENDING)

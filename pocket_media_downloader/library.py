@@ -318,6 +318,19 @@ class Library:
             self._log(media_id, event, event_detail)
         return self._require(media_id)
 
+    def merge_detail(self, media_id: int, detail: dict[str, Any]) -> Entry:
+        """Merge facts into the stored detail without a history event; the status is unchanged.
+
+        For what a lookup finds out about an item, which is not a change in its state.
+        """
+        with self._transaction():
+            entry = self._require(media_id)
+            self._db.execute(
+                "UPDATE media SET detail = ? WHERE id = ?",
+                (_json({**entry.detail, **detail}), media_id),
+            )
+        return self._require(media_id)
+
     def delete(self, media_id: int) -> Entry:
         with self._transaction():
             if self._require(media_id).is_deleted:

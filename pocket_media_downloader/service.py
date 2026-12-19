@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from . import youtube
 from .config import Settings
@@ -64,6 +65,10 @@ class Service:
         """Re-read a queued entry just before it starts; deleted ones are skipped."""
         entry = self.library.get(media_id)
         return entry if entry is not None and self.can_download(entry) else None
+
+    def looked_up(self, media_id: int, detail: dict[str, Any]) -> Entry:
+        """Keep what the lookup found right away, so a cancel, quit or crash doesn't lose it."""
+        return self.library.merge_detail(media_id, detail)
 
     def finish(self, media_id: int, outcome: youtube.Outcome) -> Entry:
         return self.library.record(

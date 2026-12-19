@@ -2,7 +2,7 @@
 
 Keep your own copies of media from sites made for streaming, at the best quality the site offers, without paste-a-link websites. Everything you download is recorded in a local library database. That record covers what you saved, when, where the file is, and what went wrong if it failed.
 
-It is a small desktop window: paste a link, watch it download, browse what you have. There are no commands to learn. It uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) for the downloading and ffmpeg to join video and audio. Files are kept exactly as the site serves them, with no re-encoding or conversion.
+It is a small dark-themed desktop window: paste a link, watch it download, browse what you have. There are no commands to learn. It uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) for the downloading and ffmpeg to join video and audio. Files are kept exactly as the site serves them, with no re-encoding or conversion.
 
 **Supported so far:** YouTube, one video at a time from its link. Playlists and other sites will come one at a time.
 
@@ -135,7 +135,7 @@ The tests run offline, with a stand-in for yt-dlp. The window tests open briefly
 These need a real Windows PC:
 
 - [ ] On a fresh clone, double-click the launcher. It should create `.venv`, install packages, close its console, and open the window, which asks for the downloads folder.
-- [ ] The window looks sharp on a high-resolution screen, and text and buttons aren't cut off.
+- [ ] The window looks sharp on a high-resolution screen, and text and buttons aren't cut off. It is dark throughout, including the title bar, the *Show* drop-down list and the *Check setup* and *Raw record* windows. Message boxes and the folder picker keep the Windows look.
 - [ ] **Check setup** finds the winget-installed ffmpeg and Deno.
 - [ ] Download a normal video, a Short, and a video with non-English characters or emoji in its title. Check the files, the sidecars, and how the title shows in the library.
 - [ ] Paste two links at once; both download one after the other.

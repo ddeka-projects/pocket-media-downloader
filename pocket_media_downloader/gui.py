@@ -22,7 +22,7 @@ import tkinter.font as tkfont
 import traceback
 from typing import Any, Callable
 
-from . import tools, youtube
+from . import theme, tools, youtube
 from .config import ENV_PATH, ROOT, ConfigError, Settings, load_settings, save_library
 from .logging_setup import LOG_FILE
 from .library import COMPLETED, FAILED, PENDING, STATUSES, UNAVAILABLE, Entry, Library
@@ -52,14 +52,14 @@ FILTERS: dict[str, tuple[str | None, bool]] = {
     "Deleted": (None, True),
 }
 STATUS_COLOURS = {
-    COMPLETED: "#1a7f37",
-    FAILED: "#cf222e",
-    PENDING: "#0969da",
-    UNAVAILABLE: "#6e7781",
-    "queued": "#0969da",
-    "downloading": "#8250df",
+    COMPLETED: theme.GREEN,
+    FAILED: theme.RED,
+    PENDING: theme.BLUE,
+    UNAVAILABLE: theme.GREY,
+    "queued": theme.BLUE,
+    "downloading": theme.PURPLE,
 }
-NOTICE_COLOURS = {INFO: "#57606a", SUCCESS: "#1a7f37", WARNING: "#9a6700", ERROR: "#cf222e"}
+NOTICE_COLOURS = {INFO: theme.MUTED, SUCCESS: theme.GREEN, WARNING: theme.YELLOW, ERROR: theme.RED}
 LIST_LIMIT = 5000
 POLL_MS = 100
 
@@ -126,8 +126,7 @@ class MainWindow:
         root.title(APP_NAME)
         root.geometry(f"{self.px(1120)}x{self.px(720)}")
         root.minsize(self.px(820), self.px(540))
-        style = ttk.Style(root)
-        style.configure("Treeview", rowheight=self.px(24))
+        theme.apply(root, self.px)
         self.bold = tkfont.nametofont("TkDefaultFont").copy()
         self.bold.configure(weight="bold", size=self.bold.cget("size") + 1)
 
@@ -231,8 +230,11 @@ class MainWindow:
             state="disabled",
             width=40,
         )
+        theme.style_text(self.details)
         self.details.tag_configure("title", font=self.bold, spacing3=self.px(4))
-        self.details.tag_configure("heading", font=self.bold, spacing1=self.px(8))
+        self.details.tag_configure(
+            "heading", font=self.bold, foreground=theme.MUTED, spacing1=self.px(8)
+        )
         details_scroll = ttk.Scrollbar(details, orient="vertical", command=self.details.yview)
         self.details.configure(yscrollcommand=details_scroll.set)
         self.details.pack(side="left", fill="both", expand=True)
@@ -301,6 +303,8 @@ class MainWindow:
                 youtube.quality_text(detail),
             ]
             self.current_info.configure(text="   |   ".join(str(part) for part in parts if part))
+            self.service.looked_up(self.job.media_id, detail)
+            self.refresh_library()  # the entry's row now shows its title
         elif kind == "progress":
             stream, done, total, speed, eta = payload
             if total:
@@ -329,7 +333,7 @@ class MainWindow:
         state = "Setup needs attention: click Check setup." if problems else "Setup OK."
         self.status_label.configure(
             text=f"Downloads folder: {self.settings.library}    |    yt-dlp {version}    |    {state}",
-            foreground=NOTICE_COLOURS[ERROR] if problems else "",
+            foreground=NOTICE_COLOURS[ERROR] if problems else theme.MUTED,
         )
         return self.checks
 
@@ -619,7 +623,7 @@ class MainWindow:
         self, title: str, text: str, refresh: Callable[[], str] | None = None
     ) -> tk.Toplevel:
         """A window of selectable text (so commands can be copied), optionally refreshable."""
-        window = tk.Toplevel(self.root)
+        window = tk.Toplevel(self.root, background=theme.BACKGROUND)
         window.title(title)
         window.geometry(f"{self.px(760)}x{self.px(480)}")
         window.transient(self.root)
@@ -628,6 +632,7 @@ class MainWindow:
         row = ttk.Frame(frame)
         row.pack(side="bottom", fill="x", pady=(self.px(8), 0))
         box = tk.Text(frame, wrap="word", padx=self.px(8), pady=self.px(6), font="TkFixedFont")
+        theme.style_text(box)
 
         def show(content: str) -> None:
             box.configure(state="normal")
@@ -645,6 +650,7 @@ class MainWindow:
         box.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         show(text)
+        theme.dark_title_bar(window)
         return window
 
     def _setup_text(self, blocked: bool) -> str:
@@ -805,6 +811,7 @@ def run() -> int:
     try:
         window = MainWindow(root, settings, library)
         root.deiconify()
+        theme.dark_title_bar(root)
         root.after(200, window.run_checks)
         root.mainloop()
     finally:
