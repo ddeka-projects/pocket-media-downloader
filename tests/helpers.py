@@ -1,14 +1,14 @@
-"""Test doubles: a scripted console and an offline stand-in for yt-dlp's YoutubeDL."""
+"""Test doubles: a progress recorder and an offline stand-in for yt-dlp's YoutubeDL."""
 
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Any
 
 from yt_dlp.utils import DownloadError
 
 from pocket_media_downloader.config import Settings
-from pocket_media_downloader.console import Console
 from pocket_media_downloader.tools import Check
 
 INFO = {
@@ -30,23 +30,23 @@ INFO = {
 }
 
 
-class ScriptedConsole(Console):
-    """Answers prompts from a list and records everything printed."""
+class RecordingReporter:
+    """Collects what a download reports, like the window would show it."""
 
-    def __init__(self, answers: list[str]):
-        self.answers = list(answers)
-        self.lines: list[str] = []
-        super().__init__(self._answer, self.lines.append)
+    def __init__(self):
+        self.calls: list[tuple[str, Any]] = []
 
-    def _answer(self, prompt: str) -> str:
-        self.lines.append(prompt)
-        if not self.answers:
-            raise EOFError("the test ran out of answers")
-        return self.answers.pop(0)
+    def found(self, detail: dict[str, Any]) -> None:
+        self.calls.append(("found", detail))
 
-    @property
-    def text(self) -> str:
-        return "\n".join(self.lines)
+    def progress(self, stream, done, total, speed, eta) -> None:
+        self.calls.append(("progress", (stream, done, total, speed, eta)))
+
+    def stage(self, text: str) -> None:
+        self.calls.append(("stage", text))
+
+    def kinds(self) -> list[str]:
+        return [kind for kind, _ in self.calls]
 
 
 class FakeYoutubeDL:
@@ -55,7 +55,9 @@ class FakeYoutubeDL:
     calls: list[tuple[str, str]] = []
     extract_error: str | None = None
     download_error: str | None = None
-    interrupt = False
+    progress_steps = 2  # raise this (and set step_delay) to leave time for cancelling
+    step_delay = 0.0
+    started = None  # a threading.Event set when downloading begins, if a test wants it
     info: dict[str, Any] = INFO
 
     def __init__(self, params: dict[str, Any]):
@@ -71,7 +73,7 @@ class FakeYoutubeDL:
     def reset(cls) -> None:
         cls.calls = []
         cls.extract_error = cls.download_error = None
-        cls.interrupt = False
+        cls.progress_steps, cls.step_delay, cls.started = 2, 0.0, None
         cls.info = INFO
 
     def extract_info(self, url: str, download: bool) -> dict[str, Any]:
@@ -82,8 +84,21 @@ class FakeYoutubeDL:
 
     def process_ie_result(self, info: dict[str, Any], download: bool) -> dict[str, Any]:
         type(self).calls.append(("download", info["id"]))
-        if self.interrupt:
-            raise KeyboardInterrupt
+        if self.started is not None:
+            self.started.set()
+        for step in range(1, self.progress_steps + 1):
+            for hook in self.params["progress_hooks"]:
+                hook(
+                    {
+                        "status": "downloading",
+                        "downloaded_bytes": step * 100,
+                        "total_bytes": self.progress_steps * 100,
+                        "speed": 1000.0,
+                        "eta": self.progress_steps - step,
+                        "info_dict": {"vcodec": "av01", "acodec": "none"},
+                    }
+                )
+            time.sleep(self.step_delay)
         if self.download_error:
             raise DownloadError(f"ERROR: {self.download_error}")
         folder = Path(self.params["paths"]["home"]) / "youtube" / info["channel"]

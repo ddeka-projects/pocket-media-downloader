@@ -2,6 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 rem Double-click to start Pocket Media Downloader. The first start sets up a private
 rem Python environment in .venv; later starts reinstall packages only when needed.
+rem This window closes once the app's own window opens.
 title Pocket Media Downloader
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
@@ -38,11 +39,16 @@ if errorlevel 1 (
 )
 
 :run
-"%VENV_PY%" -m pocket_media_downloader
-set "CODE=%ERRORLEVEL%"
-rem Exit code 3 means "yt-dlp was updated, start again to load it".
-if "%CODE%"=="3" goto run
-if not "%CODE%"=="0" goto fail
+rem Import the app once with the console Python, so a broken setup shows its error here
+rem instead of failing silently in the window-only Python below.
+"%VENV_PY%" -c "import tkinter, pocket_media_downloader.gui"
+if errorlevel 1 (
+    echo.
+    echo The app could not start. If the message mentions tkinter, reinstall Python from
+    echo https://www.python.org/downloads/windows/ with "tcl/tk and IDLE" ticked.
+    goto fail
+)
+start "" "%~dp0.venv\Scripts\pythonw.exe" -m pocket_media_downloader
 exit /b 0
 
 :fail

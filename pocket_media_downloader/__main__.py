@@ -5,7 +5,11 @@ import sys
 if sys.version_info < (3, 11):
     sys.exit("Pocket Media Downloader needs Python 3.11 or newer.")
 
-from .app import main  # noqa: E402
+from .logging_setup import setup_logging  # noqa: E402
+
+setup_logging()
+
+from .gui import run  # noqa: E402
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

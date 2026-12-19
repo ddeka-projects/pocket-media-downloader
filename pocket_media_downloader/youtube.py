@@ -7,13 +7,16 @@ by ffmpeg without re-encoding. Metadata (.info.json) and the thumbnail are saved
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
 import re
-from typing import Any, Callable
+import threading
+from typing import Any, Callable, Protocol
 
 from .config import Settings
-from .console import Console, duration_text
 from .library import COMPLETED, FAILED, UNAVAILABLE
+
+log = logging.getLogger(__name__)
 
 SOURCE = "youtube"
 OUTPUT_TEMPLATE = "youtube/%(channel,uploader|Unknown channel)s/%(title)s [%(id)s].%(ext)s"
@@ -152,18 +155,63 @@ def sidecars(media: Path) -> list[Path]:
     )
 
 
-def build_params(settings: Settings, console: Console) -> dict[str, Any]:
-    def finished_stream(progress: dict[str, Any]) -> None:
-        if progress.get("status") == "finished":
-            console.say()  # keep yt-dlp's final progress line for each stream
+class Cancelled(Exception):
+    """The user cancelled the download."""
 
-    def postprocessing(update: dict[str, Any]) -> None:
+
+class Reporter(Protocol):
+    """Receives progress from the download thread. Calls arrive on that thread."""
+
+    def found(self, detail: dict[str, Any]) -> None: ...
+
+    def progress(
+        self, stream: str, done: int | None, total: int | None, speed: float | None, eta: int | None
+    ) -> None: ...
+
+    def stage(self, text: str) -> None: ...
+
+
+class _Logger:
+    """yt-dlp writes to the app's log file instead of a console (the window app has none)."""
+
+    def debug(self, message: str) -> None:
+        log.debug("yt-dlp: %s", _ANSI.sub("", message))
+
+    info = debug
+
+    def warning(self, message: str) -> None:
+        log.warning("yt-dlp: %s", _ANSI.sub("", message))
+
+    def error(self, message: str) -> None:
+        log.error("yt-dlp: %s", _ANSI.sub("", message))  # the outcome shows it to the user
+
+
+def build_params(
+    settings: Settings, reporter: Reporter, cancel: threading.Event | None = None
+) -> dict[str, Any]:
+    def on_progress(progress: dict[str, Any]) -> None:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled
+        if progress.get("status") != "downloading":
+            return
+        stream = progress.get("info_dict") or {}
+        kind = "audio" if stream.get("vcodec") in (None, "none") else "video"
+        reporter.progress(
+            kind,
+            progress.get("downloaded_bytes"),
+            progress.get("total_bytes") or progress.get("total_bytes_estimate"),
+            progress.get("speed"),
+            progress.get("eta"),
+        )
+
+    def on_postprocessing(update: dict[str, Any]) -> None:
         if update.get("status") == "started" and update.get("postprocessor") == "Merger":
-            console.say("Joining video and audio (no re-encoding)...")
+            reporter.stage("Joining video and audio (no re-encoding)...")
 
     runtime = {"path": settings.js_runtime_path} if settings.js_runtime_path else {}
     params: dict[str, Any] = {
-        "quiet": True,  # yt-dlp still shows its progress bar, warnings and errors
+        "logger": _Logger(),
+        "noprogress": True,
         "noplaylist": True,
         "paths": {"home": str(settings.library), "temp": str(settings.staging_dir)},
         "outtmpl": {"default": OUTPUT_TEMPLATE},
@@ -171,8 +219,8 @@ def build_params(settings: Settings, console: Console) -> dict[str, Any]:
         "writeinfojson": True,
         "writethumbnail": True,
         "js_runtimes": {settings.js_runtime: runtime},
-        "progress_hooks": [finished_stream],
-        "postprocessor_hooks": [postprocessing],
+        "progress_hooks": [on_progress],
+        "postprocessor_hooks": [on_postprocessing],
     }
     if settings.ffmpeg_location:
         params["ffmpeg_location"] = settings.ffmpeg_location
@@ -190,11 +238,15 @@ def _default_ydl_class() -> Callable[..., Any]:
 def download(
     url: str,
     settings: Settings,
-    console: Console,
+    reporter: Reporter,
     *,
+    cancel: threading.Event | None = None,
     ydl_class: Callable[..., Any] | None = None,
 ) -> Outcome:
-    """Fetch the video's details, show them, then download. Ctrl+C propagates to the caller."""
+    """Look the video up, report its details, then download it. Raises Cancelled if asked to stop.
+
+    Runs on a background thread and never touches the database; the caller records the outcome.
+    """
     from yt_dlp.utils import DownloadError
     from yt_dlp.version import __version__ as yt_dlp_version
 
@@ -214,24 +266,21 @@ def download(
         return Outcome(status, text, detail, {**event, "error": message})
 
     settings.staging_dir.mkdir(parents=True, exist_ok=True)
-    with (ydl_class or _default_ydl_class())(build_params(settings, console)) as ydl:
-        console.say("Looking up the video...")
+    with (ydl_class or _default_ydl_class())(build_params(settings, reporter, cancel)) as ydl:
+        reporter.stage("Looking up the video...")
         try:
             info = ydl.extract_info(url, download=False)
         except DownloadError as error:
             return failed(error)
         detail = describe(info)
-        console.say(f"  Title:    {detail.get('title', '-')}")
-        console.say(f"  Channel:  {detail.get('channel', '-')}")
-        console.say(
-            f"  Length:   {duration_text(detail.get('duration'))}"
-            f"    Uploaded: {detail.get('upload_date', '-')}"
-        )
-        console.say(f"  Quality:  {quality_text(detail)}")
+        reporter.found(detail)
         live = info.get("live_status")
         if live in ("is_live", "is_upcoming", "post_live"):
             message = "This is a live or upcoming stream. Try again after it has ended."
             return Outcome(FAILED, message, detail, {**event, "error": f"live_status={live}"})
+        if cancel is not None and cancel.is_set():
+            raise Cancelled
+        reporter.stage("Downloading...")
         try:
             result = ydl.process_ie_result(info, download=True)
         except DownloadError as error:

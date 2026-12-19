@@ -11,7 +11,7 @@ This repository is part of `ddeka-projects`, a personal ecosystem of independent
 They share a development philosophy, not a required architecture or runtime. Keep each repository independently maintainable.
 
 ## This application
-A terminal app for one user that downloads media from streaming-first sources for preservation, with a SQLite library as the single point of reference. It is developed on macOS and runs on a Windows PC. Unlike its siblings, it has no web server or phone UI. Daily use is numbered menus started from a double-clickable launcher; the user should never need to type commands. The work moves one source and feature at a time, as the user describes them. Read `docs/design.md` before changing behaviour.
+A small desktop app (one Tkinter window) for one user that downloads media from streaming-first sources for preservation, with a SQLite library as the single point of reference. It is developed on macOS and runs on a Windows PC. Unlike its siblings, it has no web server or phone UI. Daily use is pasting links and clicking, started from a double-clickable launcher; the user should never need to type commands. The work moves one source and feature at a time, as the user describes them. Read `docs/design.md` before changing behaviour.
 
 ## Working principles
 - Keep it a focused downloader: save media as the source serves it, and never add encoding or conversion.

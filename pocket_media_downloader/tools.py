@@ -27,8 +27,15 @@ INSTALL = {
         "quickjs": "brew install quickjs",
     },
 }
-REOPEN = "then close this window and start the app again"
+REOPEN = "then close and reopen Pocket Media Downloader"
 STALE_AFTER_DAYS = 60
+
+
+class _Silent:
+    def debug(self, message: str) -> None:
+        pass
+
+    info = warning = error = debug
 
 
 @dataclass(frozen=True)
@@ -99,7 +106,12 @@ def check_ffmpeg(settings: Settings) -> list[Check]:
     from yt_dlp import YoutubeDL
     from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
-    params = {"quiet": True, "no_warnings": True, "ffmpeg_location": settings.ffmpeg_location}
+    params = {
+        "logger": _Silent(),
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": settings.ffmpeg_location,
+    }
     with YoutubeDL(params) as ydl:
         ffmpeg = FFmpegPostProcessor(ydl)
         available, executable = ffmpeg.available, ffmpeg.executable
@@ -184,21 +196,27 @@ def blocking(checks: list[Check]) -> list[Check]:
     return [check for check in checks if check.required and not check.ok]
 
 
+def _run_hidden(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a helper process without flashing a console window on Windows."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    return subprocess.run(
+        arguments, capture_output=True, text=True, errors="replace", creationflags=flags
+    )
+
+
 def installed_yt_dlp_version() -> str | None:
     """Ask a fresh Python process: this process may still have the old version loaded."""
-    result = subprocess.run(
-        [sys.executable, "-c", "from importlib.metadata import version; print(version('yt-dlp'))"],
-        capture_output=True,
-        text=True,
+    result = _run_hidden(
+        [sys.executable, "-c", "from importlib.metadata import version; print(version('yt-dlp'))"]
     )
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
 
 
-def update_yt_dlp() -> int:
-    """Run pip in the app's own Python environment; its output goes straight to the terminal."""
-    return subprocess.call(
+def update_yt_dlp() -> tuple[bool, str]:
+    """Upgrade yt-dlp in the app's own Python environment. Returns (succeeded, pip's output)."""
+    result = _run_hidden(
         [
             sys.executable,
             "-m",
@@ -209,3 +227,4 @@ def update_yt_dlp() -> int:
             "yt-dlp[default]",
         ]
     )
+    return result.returncode == 0, (result.stdout + result.stderr).strip()

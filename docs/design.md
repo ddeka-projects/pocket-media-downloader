@@ -1,6 +1,6 @@
 # Design
 
-Pocket Media Downloader keeps local copies of media from sites built for streaming. It is a single-user terminal app that runs on a Windows PC and is developed on macOS. Daily use is numbered menus only; the user never types commands.
+Pocket Media Downloader keeps local copies of media from sites built for streaming. It is a single-user desktop app with one small window, built with Python's own Tkinter. It runs on a Windows PC and is developed on macOS. Daily use is all clicking and pasting; the user never types commands.
 
 The work moves one source and one feature at a time. **Currently supported:** downloading a single YouTube video from its link, and browsing the library database.
 
@@ -13,10 +13,19 @@ The work moves one source and one feature at a time. **Currently supported:** do
    - **Completed, file missing:** downloaded again.
    - **Pending, failed or unavailable:** retried.
    - **Not in the database:** added as `pending`.
-3. yt-dlp looks up the video's details, which the app shows, then downloads it. Before any of this, the app checks that ffmpeg and the JavaScript runtime are installed. Without them, yt-dlp would quietly fall back to a low-quality file, so the app refuses to start instead.
-4. The result is recorded in one transaction: the new status, merged `detail`, and one history event.
+3. The entry joins the download queue. Downloads run one at a time, in the order they were pasted.
+4. yt-dlp looks up the video's details, which the window shows, then downloads it. Before any of this, the app checks that ffmpeg and the JavaScript runtime are installed. Without them, yt-dlp would quietly fall back to a low-quality file, so the app refuses to start the download and opens **Check setup** instead.
+5. The result is recorded in one transaction: the new status, merged `detail`, and one history event. A cancelled download, or one cut short by closing the window, keeps its status and gets an `interrupted` event.
 
-The app runs yt-dlp through its Python API inside the app's own process. Each app start loads the installed yt-dlp fresh, so an update takes effect on the next start. **Update yt-dlp** restarts the app through the launcher (exit code 3).
+The app runs yt-dlp through its Python API inside the app's own process. Each app start loads the installed yt-dlp fresh, so an update takes effect on the next start. After **Update yt-dlp**, the app offers to restart itself.
+
+## The window
+
+- **Threads:** a download runs on a background thread that only talks to yt-dlp and posts progress messages to a queue. The window reads that queue every 100 ms. Everything that touches the window or the database happens on the window's own thread, so the database is never shared between threads.
+- **Cancel:** sets a flag that yt-dlp's progress callback checks. The callback raises an exception that stops the download between chunks; the partial file stays in `staging\` for next time.
+- **Layers:** `youtube.py` talks to yt-dlp and reports through a small `Reporter` interface. `service.py` decides what a pasted link means for the database (add, skip, retry) and records outcomes, without knowing about the window. `gui.py` is only the window.
+- **No console:** the launcher starts the window with `pythonw.exe`, so nothing can be printed. yt-dlp's output goes through a logger, and everything is written to `logs\pocket-media-downloader.log` in the repository: 1 MB per file, last three kept. Before that, the launcher imports the app once with the console Python, so a broken setup shows its error in the console instead of failing silently.
+- **First start:** the app asks for the downloads folder with a folder picker. If the saved folder is missing, for example because its drive isn't connected, the app asks before choosing another one. It never creates an empty library in its place.
 
 ### What gets saved
 
@@ -54,7 +63,7 @@ SQLite, through Python's built-in `sqlite3` module.
 
 | Column | Meaning |
 | --- | --- |
-| `id` | Integer key, shown as `#id` in the menus. |
+| `id` | Integer key, shown as `#id` in the window. |
 | `source` | Where it comes from: `youtube` (later `instagram`, `tiktok`, …). |
 | `identifier` | The source's own ID, e.g. the 11-character YouTube video ID. `(source, identifier)` is unique. |
 | `url` | Link used to download it. |
@@ -64,15 +73,15 @@ SQLite, through Python's built-in `sqlite3` module.
 | `deleted_at` | `NULL`, or the UTC time it was soft-deleted. |
 | `detail` | A JSON object with information that varies by source (below). |
 
-Timestamps are ISO 8601 text in UTC (`2026-12-18T14:30:05Z`). The menus show them in local time.
+Timestamps are ISO 8601 text in UTC (`2026-12-18T14:30:05Z`). The window shows them in local time.
 
 ### `media_events`: append-only history
 
 Each row has `media_id`, `at`, `event` and a JSON `detail`. Events so far:
 
 - `added`, with the original pasted link as `{"pasted": …}`
-- `completed`, `failed` and `unavailable`, with `{"yt-dlp": version, "cookies": true?, "error": …}`
-- `interrupted` (the user pressed Ctrl+C)
+- `completed`, `failed` and `unavailable`, with `{"yt-dlp": version, "cookies": true?, "error": …}`. An unexpected crash during a download is recorded as `failed` with the error text; the full traceback goes to the log file only.
+- `interrupted` (the user pressed **Cancel**, or closed the window during the download)
 - `deleted` and `restored`
 
 `last_status` is the current state; this table is how it got there.
@@ -91,7 +100,7 @@ Statuses are validated by the app rather than by a database check. That keeps ad
 
 ### Soft delete
 
-A deleted entry no longer matters and is skipped by everything, whether it was added by accident or plans changed. It disappears from listings except the **Deleted** filter, and pasting its link again doesn't revive it. **Restore** in the library browser is the undo. Neither action touches downloaded files.
+A deleted entry no longer matters and is skipped by everything, whether it was added by accident or plans changed. It disappears from listings except the **Deleted** view, pasting its link again doesn't revive it, and deleting a queued entry takes it out of the queue. **Restore** under the entry's details is the undo. Neither action touches downloaded files.
 
 ### `detail` conventions
 
@@ -110,7 +119,7 @@ A deleted entry no longer matters and is skipped by everything, whether it was a
 A source module provides:
 
 - link parsing into `(source, identifier, url)`
-- a `download(url, settings, console)` function that returns an outcome with status, `detail` updates and event `detail`
+- a `download(url, settings, reporter, cancel=...)` function that reports progress through the `Reporter` interface and returns an outcome with status, `detail` updates and event `detail`
 - any input files it needs, documented in `inputs/README.md`
 
-The database, the library browser and the menus are source-independent.
+The database and the library part of the window are source-independent. The link box and `service.py` are YouTube-only for now and will need a small dispatch by link when a second source arrives.

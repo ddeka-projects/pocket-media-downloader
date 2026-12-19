@@ -9,7 +9,9 @@ import unittest
 from pocket_media_downloader import youtube
 from pocket_media_downloader.library import COMPLETED, FAILED, UNAVAILABLE
 
-from helpers import INFO, FakeYoutubeDL, ScriptedConsole, settings_for
+import threading
+
+from helpers import INFO, FakeYoutubeDL, RecordingReporter, settings_for
 
 
 class LinkTests(unittest.TestCase):
@@ -95,14 +97,16 @@ class DownloadTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.settings = settings_for(self.root)
-        self.console = ScriptedConsole([])
+        self.reporter = RecordingReporter()
+        self.cancel = threading.Event()
         FakeYoutubeDL.reset()
 
     def download(self):
         return youtube.download(
             "https://www.youtube.com/watch?v=jNQXAC9IVRw",
             self.settings,
-            self.console,
+            self.reporter,
+            cancel=self.cancel,
             ydl_class=FakeYoutubeDL,
         )
 
@@ -117,11 +121,16 @@ class DownloadTests(unittest.TestCase):
         self.assertNotIn("cookies", outcome.event_detail)
         self.assertTrue(outcome.path.is_file())
         self.assertTrue(self.settings.staging_dir.is_dir())
-        self.assertIn("Joining video and audio", self.console.text)
-        self.assertIn("Quality:  320x240", self.console.text)
+        self.assertEqual(
+            self.reporter.kinds(),
+            ["stage", "found", "stage", "progress", "progress", "stage"],
+        )
+        self.assertEqual(self.reporter.calls[1][1]["title"], "Me at the zoo")
+        self.assertEqual(self.reporter.calls[3][1], ("video", 100, 200, 1000.0, 1))
+        self.assertIn("Joining video and audio", self.reporter.calls[-1][1])
 
     def test_params_save_untouched_best_quality_with_sidecars(self):
-        params = youtube.build_params(self.settings, self.console)
+        params = youtube.build_params(self.settings, self.reporter)
         self.assertNotIn("format", params)  # yt-dlp's default is the best available
         self.assertNotIn("postprocessors", params)  # nothing is converted
         self.assertTrue(params["writeinfojson"] and params["writethumbnail"])
@@ -133,7 +142,7 @@ class DownloadTests(unittest.TestCase):
     def test_cookies_are_used_when_provided(self):
         self.settings.youtube_cookies.parent.mkdir(parents=True)
         self.settings.youtube_cookies.write_text("# Netscape HTTP Cookie File\n")
-        params = youtube.build_params(self.settings, self.console)
+        params = youtube.build_params(self.settings, self.reporter)
         self.assertEqual(params["cookiefile"], str(self.settings.youtube_cookies))
         self.assertTrue(self.download().event_detail["cookies"])
 
@@ -164,10 +173,24 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(outcome.status, FAILED)
         self.assertEqual([call[0] for call in FakeYoutubeDL.calls], ["extract"])
 
-    def test_interrupt_reaches_the_caller(self):
-        FakeYoutubeDL.interrupt = True
-        with self.assertRaises(KeyboardInterrupt):
+    def test_params_never_write_to_a_console(self):
+        params = youtube.build_params(self.settings, self.reporter)
+        self.assertTrue(params["noprogress"])
+        self.assertIsNotNone(params["logger"])
+
+    def test_cancelling_stops_at_the_next_progress_update(self):
+        self.cancel.set()
+        with self.assertRaises(youtube.Cancelled):
             self.download()
+        self.assertEqual([call[0] for call in FakeYoutubeDL.calls], ["extract"])
+
+    def test_cancelling_during_the_download(self):
+        hook = youtube.build_params(self.settings, self.reporter, self.cancel)["progress_hooks"][0]
+        hook({"status": "downloading", "downloaded_bytes": 1, "info_dict": {}})
+        self.cancel.set()
+        with self.assertRaises(youtube.Cancelled):
+            hook({"status": "downloading", "downloaded_bytes": 2, "info_dict": {}})
+        self.assertEqual(self.reporter.calls[0][1][0], "audio")
 
 
 if __name__ == "__main__":
