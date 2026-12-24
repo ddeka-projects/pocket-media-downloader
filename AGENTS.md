@@ -1,24 +1,32 @@
 # Pocket Media Downloader - Agent Guidance
 
-## Ecosystem
-This repository is part of `ddeka-projects`, a personal ecosystem of independent tools:
-- `pocket-entertainment-catalog`: entertainment journeys and editing-work tracking.
-- `pocket-manga-editor`: manga reading, page selection, and export.
-- `pocket-media-clip-selector`: video-moment bookmarking and review.
-- `pocket-media-manager`: local media recommendations, playback, and feedback.
-- `pocket-media-downloader`: keeping local copies of media from streaming sites.
-
-They share a development philosophy, not a required architecture or runtime. Keep each repository independently maintainable.
-
 ## This application
-A small desktop app (one Tkinter window) for one user that downloads media from streaming-first sources for preservation, with a SQLite library as the single point of reference. It is developed on macOS and runs on a Windows PC. Unlike its siblings, it has no web server or phone UI. Daily use is pasting links and clicking, started from a double-clickable launcher; the user should never need to type commands. The work moves one source and feature at a time, as the user describes them. Read `docs/design.md` before changing behaviour.
+A small desktop app (one Tkinter window) for one user, keeping local copies of media from streaming sites, with a lasting record of what was downloaded. yt-dlp does the extracting and downloading; this app is the window around it, the record, and the decision about what to fetch and what to skip. It runs on a Windows PC and is developed from a Mac. The user only clicks and pastes, and never types commands.
 
-## Working principles
-- Keep it a focused downloader: save media as the source serves it, and never add encoding or conversion.
-- Never hard-delete database rows or rewrite history. Deleting is the soft `deleted_at`, and restore is its undo. Keep the schema triggers that enforce this.
-- Input files (cookies, account exports) live in the git-ignored `inputs/` folder. Never copy their contents into the database, logs, or output.
-- Prioritize simplicity, reliability, maintainability, and data safety over extra features or abstraction.
-- Treat brainstorming as discussion, not permission to edit. Evaluate whether a change is worthwhile and challenge assumptions constructively.
-- Verify behaviour and tests where feasible; report checks that need Windows.
-- Look at sibling repositories for useful precedents when relevant and available, but do not modify them unless explicitly requested. Keep changes focused.
-- Documentation is part of the change, not optional follow-up. When meaningful work changes behaviour, limitations, setup, stored data, or input files, update `README.md`, `docs/design.md` and `inputs/README.md` in the same task unless the user explicitly restricts file changes.
+Read `docs/design.md` before changing behaviour. It describes what the app does and why.
+
+## Scope
+**Build only what is listed in `docs/design.md`. Ask before adding anything not listed.** That includes settings, extra files, extra columns, extra states, new layers, and preparation for later features. The app was rewritten once because it had been built for the long-term vision instead of the step in front of it.
+
+The vision is any source yt-dlp can reach, each with the features that suit it, added one at a time. That is direction, not a backlog. YouTube is the only source in scope; don't design for, prepare for, or leave room for others.
+
+Treat brainstorming as discussion, not permission to edit. Evaluate whether a change is worthwhile and challenge assumptions constructively.
+
+## Rules that protect the user's data
+- The record outlives the files. Never delete a row, and never mark a video as not downloaded because its file is missing.
+- Never delete a finished download. Downloading again moves the old copy to `backup/`.
+- Everything the app keeps is inside this folder and ignored by Git: `downloads/`, `staging/`, `backup/` and `library.sqlite3`. Never run `git clean -x` here, and never test against these; use a temporary folder.
+- Save media as the source serves it. Never encode or convert.
+- Errors are shown on screen and never written anywhere: not to the record, not to a log.
+
+## Working here
+- Prefer the simplest code that does the job. Fewer lines and fewer concepts beat flexibility.
+- Keep tests few. They cover the rules above and that every screen opens. Add one when something breaks, not for coverage.
+- Test real downloads on Windows, where ffmpeg and Deno are installed, in a temporary copy of the app rather than in this folder.
+- Don't create `.venv` in this folder from the Mac. The Windows launcher owns it. `README.md` has the Mac setup.
+- `Pocket Media Downloader.cmd` must keep CRLF line endings.
+- Never hard-wrap Markdown: one line per paragraph or list item, however long.
+- When a change affects behaviour, setup or stored data, update `docs/design.md` and `README.md` in the same task.
+
+## Ecosystem
+This repository is part of `ddeka-projects`, a personal ecosystem of independent tools: `pocket-entertainment-catalog`, `pocket-manga-editor`, `pocket-media-clip-selector`, `pocket-media-manager` and this one. They share a development philosophy, not an architecture or runtime. Look at the others for precedents when useful, but don't modify them unless asked.

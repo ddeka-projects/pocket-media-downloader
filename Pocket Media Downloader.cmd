@@ -41,7 +41,7 @@ if errorlevel 1 (
 :run
 rem Import the app once with the console Python, so a broken setup shows its error here
 rem instead of failing silently in the window-only Python below.
-"%VENV_PY%" -c "import tkinter, pocket_media_downloader.gui"
+"%VENV_PY%" -c "import tkinter, pocket_media_downloader.app"
 if errorlevel 1 (
     echo.
     echo The app could not start. If the message mentions tkinter, reinstall Python from
